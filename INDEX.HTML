@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Professional Chaye Khata</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, getDocs, query, where, deleteDoc, doc, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyD8sgvlAp3Ola2vghvz9y9Tnjm_8pIyrUo",
+            authDomain: "chaakhatta.firebaseapp.com",
+            projectId: "chaakhatta",
+            storageBucket: "chaakhatta.firebasestorage.app",
+            messagingSenderId: "99248857232",
+            appId: "1:99248857232:web:fb346bc2ab2802bb967815"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        
+        let selectedCustomerId = null;
+        let selectedName = "";
+        let selectedPhone = "";
+        let allTransactions = [];
+
+        window.addCustomer = async () => {
+            const name = prompt("Customer Name:");
+            const phone = prompt("WhatsApp (923...):");
+            if(name && phone) {
+                await addDoc(collection(db, "customers"), { name, phone });
+                loadCustomers();
+            }
+        };
+
+        window.loadCustomers = async (search = "") => {
+            const listDiv = document.getElementById('customerList');
+            const snap = await getDocs(collection(db, "customers"));
+            listDiv.innerHTML = "";
+            snap.forEach(docSnap => {
+                const data = docSnap.data();
+                if(data.name.toLowerCase().includes(search.toLowerCase())) {
+                    listDiv.innerHTML += `
+                        <div onclick="viewCustomer('${docSnap.id}', '${data.name}', '${data.phone}')" class="p-4 border-b hover:bg-orange-100 cursor-pointer border-l-4 border-transparent hover:border-orange-600 transition-all">
+                            <h3 class="font-bold text-gray-800 text-sm md:text-base">${data.name}</h3>
+                            <p class="text-[10px] md:text-xs text-gray-500">${data.phone}</p>
+                        </div>`;
+                }
+            });
+        };
+
+        window.viewCustomer = (id, name, phone) => {
+            selectedCustomerId = id; selectedName = name; selectedPhone = phone;
+            document.getElementById('welcomeScreen').classList.add('hidden');
+            document.getElementById('mainDashboard').classList.remove('hidden');
+            document.getElementById('displayCustName').innerText = name;
+            loadTransactions();
+            if(window.innerWidth < 768) toggleSidebar();
+        };
+
+        window.addTransaction = async () => {
+            const qty = parseFloat(document.getElementById('qty').value) || 0;
+            const rate = parseFloat(document.getElementById('rate').value) || 0;
+            const paid = parseFloat(document.getElementById('paid').value) || 0;
+            const date = document.getElementById('date').value;
+            if(!date) return alert("Select Date!");
+
+            await addDoc(collection(db, "transactions"), {
+                customerId: selectedCustomerId, qty, rate, total: qty * rate, paid, balance: (qty * rate) - paid, date
+            });
+            loadTransactions();
+        };
+
+        window.loadTransactions = async () => {
+            const q = query(collection(db, "transactions"), where("customerId", "==", selectedCustomerId));
+            const snap = await getDocs(q);
+            allTransactions = [];
+            snap.forEach(docSnap => allTransactions.push({ id: docSnap.id, ...docSnap.data() }));
+            allTransactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+            renderTable();
+        };
+
+        window.renderTable = () => {
+            const tbody = document.getElementById('transBody');
+            const start = document.getElementById('filterStart').value;
+            const end = document.getElementById('filterEnd').value;
+            let html = "", gTotal = 0, gPaid = 0, gBal = 0;
+
+            allTransactions.forEach(d => {
+                if(start && d.date < start) return;
+                if(end && d.date > end) return;
+                gTotal += d.total; gPaid += d.paid; gBal += d.balance;
+                html += `<tr class="border-b text-[11px] md:text-sm">
+                    <td class="p-2 md:p-4">${d.date}</td><td class="p-2 md:p-4">${d.qty}</td>
+                    <td class="p-2 md:p-4 font-bold">${d.total}</td><td class="p-2 md:p-4 text-green-600 font-bold">${d.paid}</td>
+                    <td class="p-2 md:p-4 text-red-600 font-bold">${d.balance}</td>
+                    <td class="p-2 md:p-4"><button onclick="deleteTrans('${d.id}')" class="text-red-500"><i class="fa fa-trash text-xs"></i></button></td>
+                </tr>`;
+            });
+            tbody.innerHTML = html;
+            document.getElementById('cardTotal').innerText = gTotal;
+            document.getElementById('cardPaid').innerText = gPaid;
+            document.getElementById('cardBal').innerText = gBal;
+        };
+
+        window.downloadPDF = () => {
+            const element = document.getElementById('reportArea');
+            html2pdf().from(element).save(`${selectedName}_Report.pdf`);
+        };
+
+        window.shareWhatsApp = () => {
+            const msg = `*CHAYE KHATA REPORT*%0A*Customer:* ${selectedName}%0A*Total:* ${document.getElementById('cardTotal').innerText}%0A*Paid:* ${document.getElementById('cardPaid').innerText}%0A*Balance:* ${document.getElementById('cardBal').innerText}`;
+            window.location.href = `https://wa.me/${selectedPhone}?text=${msg}`;
+        };
+
+        window.deleteTrans = async (id) => {
+            if(confirm("Delete?")) { await deleteDoc(doc(db, "transactions", id)); loadTransactions(); }
+        };
+
+        window.toggleSidebar = () => {
+            document.getElementById('sidebar').classList.toggle('-translate-x-full');
+        };
+
+        window.onload = () => {
+            loadCustomers();
+            document.getElementById('date').value = new Date().toISOString().split('T')[0];
+        };
+    </script>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col overflow-hidden">
+    <nav class="bg-orange-900 text-white p-3 md:p-4 shadow-xl flex justify-between items-center px-4 md:px-6">
+        <button onclick="toggleSidebar()" class="md:hidden text-lg p-2"><i class="fa fa-bars"></i></button>
+        <h1 class="text-lg md:text-2xl font-black uppercase tracking-tight">☕ Chaye Khata</h1>
+        <button onclick="addCustomer()" class="bg-orange-500 text-[10px] md:text-sm px-3 md:px-5 py-2 rounded-full font-bold uppercase">+ Customer</button>
+    </nav>
+    <div class="flex flex-1 overflow-hidden relative">
+        <aside id="sidebar" class="absolute inset-y-0 left-0 transform -translate-x-full md:relative md:translate-x-0 transition duration-200 ease-in-out w-64 md:w-80 bg-white border-r z-50 flex flex-col shadow-2xl md:shadow-none">
+            <div class="p-4 border-b flex justify-between items-center">
+                <input onkeyup="loadCustomers(this.value)" type="text" placeholder="Search..." class="w-full p-2 bg-gray-100 rounded-lg text-sm outline-none border">
+                <button onclick="toggleSidebar()" class="md:hidden ml-2 text-gray-400"><i class="fa fa-times"></i></button>
+            </div>
+            <div id="customerList" class="flex-1 overflow-y-auto"></div>
+        </aside>
+        <main class="flex-1 overflow-y-auto p-3 md:p-6 bg-slate-50">
+            <div id="welcomeScreen" class="h-full flex items-center justify-center text-gray-400 text-center">Select Customer from Menu</div>
+            <div id="mainDashboard" class="hidden">
+                <div id="reportArea">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 md:mb-6 gap-3">
+                        <h2 id="displayCustName" class="text-2xl md:text-4xl font-extrabold text-slate-800">Name</h2>
+                        <div class="flex gap-2 w-full md:w-auto">
+                            <button onclick="downloadPDF()" class="flex-1 md:flex-none bg-blue-600 text-white px-3 md:px-6 py-2 md:py-3 rounded-xl font-bold text-xs md:text-sm"><i class="fa fa-file-pdf mr-1"></i> PDF</button>
+                            <button onclick="shareWhatsApp()" class="flex-1 md:flex-none bg-green-600 text-white px-3 md:px-6 py-2 md:py-3 rounded-xl font-bold text-xs md:text-sm"><i class="fab fa-whatsapp mr-1"></i> WhatsApp</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 md:gap-6 mb-4 md:mb-8 text-center md:text-left">
+                        <div class="bg-white p-2 md:p-6 rounded-xl shadow-sm border-l-4 md:border-l-8 border-blue-500">
+                            <p class="text-[8px] md:text-xs font-bold text-blue-500 uppercase">Total Bill</p>
+                            <p class="text-xs md:text-3xl font-black"><span class="hidden md:inline">Rs.</span> <span id="cardTotal">0</span></p>
+                        </div>
+                        <div class="bg-white p-2 md:p-6 rounded-xl shadow-sm border-l-4 md:border-l-8 border-green-500">
+                            <p class="text-[8px] md:text-xs font-bold text-green-500 uppercase">Paid</p>
+                            <p class="text-xs md:text-3xl font-black"><span class="hidden md:inline">Rs.</span> <span id="cardPaid">0</span></p>
+                        </div>
+                        <div class="bg-white p-2 md:p-6 rounded-xl shadow-sm border-l-4 md:border-l-8 border-red-500">
+                            <p class="text-[8px] md:text-xs font-bold text-red-500 uppercase">Udhar</p>
+                            <p class="text-xs md:text-3xl font-black text-red-600"><span class="hidden md:inline">Rs.</span> <span id="cardBal">0</span></p>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-orange-800 p-3 md:p-6 rounded-xl md:rounded-2xl shadow-xl mb-4 md:mb-8 text-white grid grid-cols-2 md:grid-cols-5 gap-2 md:gap-4 items-end">
+                    <div class="col-span-2 md:col-span-1"><label class="text-[9px] font-bold">Date</label><input id="date" type="date" class="w-full p-2 rounded bg-orange-700 border-none text-white text-xs"></div>
+                    <div><label class="text-[9px] font-bold">Qty</label><input id="qty" type="number" value="1" class="w-full p-2 rounded bg-orange-700 border-none text-white text-xs"></div>
+                    <div><label class="text-[9px] font-bold">Rate</label><input id="rate" type="number" value="40" class="w-full p-2 rounded bg-orange-700 border-none text-white text-xs"></div>
+                    <div class="col-span-2 md:col-span-1"><label class="text-[9px] font-bold">Paid Today</label><input id="paid" type="number" value="0" class="w-full p-2 rounded bg-orange-700 border-none text-white text-xs"></div>
+                    <button onclick="addTransaction()" class="col-span-2 md:col-span-1 bg-white text-orange-900 font-black py-2 rounded-lg text-xs uppercase shadow-md">Save</button>
+                </div>
+                <div class="bg-white p-3 rounded-xl shadow-sm mb-4 flex flex-wrap gap-2 items-center border text-[10px] md:text-sm">
+                    <span class="font-bold text-gray-600">FILTER:</span>
+                    <input id="filterStart" onchange="renderTable()" type="date" class="border p-1 rounded">
+                    <span class="text-gray-400">TO</span>
+                    <input id="filterEnd" onchange="renderTable()" type="date" class="border p-1 rounded">
+                </div>
+                <div class="bg-white rounded-xl shadow-lg overflow-x-auto border">
+                    <table class="w-full text-left"><thead class="bg-slate-100 text-slate-600 text-[9px] md:text-[10px] font-black uppercase italic">
+                        <tr><th class="p-2 md:p-4">Date</th><th class="p-2 md:p-4">Qty</th><th class="p-2 md:p-4">Total</th><th class="p-4 hidden md:table-cell">Paid</th><th class="p-2 md:p-4">Udhar</th><th class="p-2 md:p-4">X</th></tr>
+                    </thead><tbody id="transBody" class="divide-y bg-white"></tbody></table>
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
